@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="BPM">
+    <meta name="theme-color" content="#0d1117">
+    <title>BPM Counter</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+        }
+
+        body {
+            background: #0d1117;
+            color: #ffffff;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+            overflow: hidden;
+        }
+
+        /* ── Header ── */
+        .header {
+            flex-shrink: 0;
+            text-align: center;
+            padding-top: calc(env(safe-area-inset-top, 0px) + 36px);
+            padding-bottom: 16px;
+        }
+
+        .bpm-value {
+            font-size: 88px;
+            font-weight: 700;
+            letter-spacing: -4px;
+            line-height: 1;
+            color: #ffffff;
+            font-variant-numeric: tabular-nums;
+            min-height: 88px;
+        }
+
+        .bpm-value.dim {
+            color: #3d444d;
+        }
+
+        .bpm-unit {
+            margin-top: 6px;
+            font-size: 16px;
+            font-weight: 500;
+            letter-spacing: 6px;
+            color: #6e7681;
+            text-transform: uppercase;
+        }
+
+        /* ── Tap Area ── */
+        .tap-area {
+            flex: 1;
+            padding: 16px 20px;
+            display: flex;
+            align-items: stretch;
+            cursor: pointer;
+            -webkit-touch-callout: none;
+        }
+
+        .tap-button {
+            flex: 1;
+            border-radius: 28px;
+            background: linear-gradient(145deg, #1c2333, #161b27);
+            border: 1.5px solid #21262d;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.07s ease, border-color 0.07s ease;
+        }
+
+        .tap-button.pressed {
+            transform: scale(0.984);
+            border-color: #388bfd44;
+        }
+
+        .tap-hint {
+            font-size: 18px;
+            font-weight: 500;
+            color: #3d444d;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .tap-hint.hidden {
+            opacity: 0;
+        }
+
+        /* Ripple */
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(56, 139, 253, 0.18);
+            transform: scale(0);
+            animation: ripple-out 0.45s ease-out forwards;
+            pointer-events: none;
+        }
+
+        @keyframes ripple-out {
+            to {
+                transform: scale(5);
+                opacity: 0;
+            }
+        }
+
+        /* Pulse ring on tap */
+        .pulse {
+            position: absolute;
+            inset: 0;
+            border-radius: 28px;
+            border: 2px solid #388bfd;
+            opacity: 0;
+            animation: pulse-fade 0.35s ease-out forwards;
+            pointer-events: none;
+        }
+
+        @keyframes pulse-fade {
+            0% { opacity: 0.6; transform: scale(1); }
+            100% { opacity: 0; transform: scale(1.015); }
+        }
+
+        /* ── Footer ── */
+        .footer {
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            padding: 16px 20px;
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+        }
+
+        .reset-btn {
+            background: transparent;
+            border: 1.5px solid #21262d;
+            color: #6e7681;
+            font-size: 15px;
+            font-weight: 500;
+            font-family: inherit;
+            padding: 13px 48px;
+            border-radius: 100px;
+            cursor: pointer;
+            letter-spacing: 0.5px;
+            transition: border-color 0.15s, color 0.15s, background 0.15s;
+        }
+
+        .reset-btn:active {
+            background: rgba(255,255,255,0.05);
+            border-color: #6e7681;
+            color: #e6edf3;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="bpm-value dim" id="bpmDisplay">--.-</div>
+        <div class="bpm-unit">BPM</div>
+    </div>
+
+    <div class="tap-area" id="tapArea">
+        <div class="tap-button" id="tapButton">
+            <span class="tap-hint" id="tapHint">Tippen</span>
+        </div>
+    </div>
+
+    <div class="footer">
+        <button class="reset-btn" id="resetBtn">Reset</button>
+    </div>
+
+    <script>
+        const MAX_TAPS = 8;
+        const INACTIVITY_MS = 3000;
+
+        let taps = [];
+        let idleTimer = null;
+
+        const display   = document.getElementById('bpmDisplay');
+        const tapArea   = document.getElementById('tapArea');
+        const tapButton = document.getElementById('tapButton');
+        const tapHint   = document.getElementById('tapHint');
+        const resetBtn  = document.getElementById('resetBtn');
+
+        function bpmFromTaps() {
+            if (taps.length < 2) return null;
+            let sum = 0;
+            for (let i = 1; i < taps.length; i++) sum += taps[i] - taps[i - 1];
+            return 60000 / (sum / (taps.length - 1));
+        }
+
+        function spawnRipple(event) {
+            const rect = tapButton.getBoundingClientRect();
+            const src  = event.touches ? event.touches[0] : event;
+            const x = src.clientX - rect.left;
+            const y = src.clientY - rect.top;
+            const size = Math.max(rect.width, rect.height) * 0.6;
+
+            const el = document.createElement('span');
+            el.className = 'ripple';
+            el.style.cssText = `width:${size}px;height:${size}px;left:${x - size/2}px;top:${y - size/2}px`;
+            tapButton.appendChild(el);
+            el.addEventListener('animationend', () => el.remove());
+        }
+
+        function spawnPulse() {
+            const el = document.createElement('span');
+            el.className = 'pulse';
+            tapButton.appendChild(el);
+            el.addEventListener('animationend', () => el.remove());
+        }
+
+        function handleTap(event) {
+            event.preventDefault();
+
+            const now = Date.now();
+            taps.push(now);
+            if (taps.length > MAX_TAPS) taps.shift();
+
+            spawnRipple(event);
+            spawnPulse();
+            tapButton.classList.add('pressed');
+            setTimeout(() => tapButton.classList.remove('pressed'), 90);
+
+            tapHint.classList.add('hidden');
+
+            const bpm = bpmFromTaps();
+            if (bpm !== null) {
+                display.textContent = bpm.toFixed(1);
+                display.classList.remove('dim');
+            }
+
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(reset, INACTIVITY_MS);
+        }
+
+        function reset() {
+            taps = [];
+            display.textContent = '--.-';
+            display.classList.add('dim');
+            tapHint.classList.remove('hidden');
+            clearTimeout(idleTimer);
+        }
+
+        tapArea.addEventListener('touchstart', handleTap, { passive: false });
+        tapArea.addEventListener('mousedown',  handleTap);
+
+        resetBtn.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+        resetBtn.addEventListener('click', e => { e.stopPropagation(); reset(); });
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () =>
+                navigator.serviceWorker.register('sw.js').catch(() => {})
+            );
+        }
+    </script>
+</body>
+</html>
